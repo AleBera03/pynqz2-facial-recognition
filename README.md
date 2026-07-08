@@ -2,19 +2,19 @@
 
 ## Introduction
 
-**Face recognition** is one of the most studied problems in computer vision. It is often broken down into two distinct sub-tasks that are easy to confuse but fundamentally different:
+**Face recognition** is one of the most studied problems in computer vision. An industry standard is breaking down problem into two distinct sub-tasks:
 
-- **Detection** — Detector draws a bounding box around each face found in the frame. It does not care about who the person is.
-- **Recognition** — Given a cropped face region (typically the output of a detector), the recognizer tries to match it against a set of known identities.
+- **Detection:** detector draws a bounding box around each face found in the frame
+- **Recognition:** given a cropped face region (typically the output of a detector), the recognizer tries to match it against a set of known identities
 
 In a real-world pipeline these two stages are always combined. A typical production system works roughly as follows:
 
-1. A **detector** (HAAR cascade, MTCNN, RetinaFace, …) scans each frame and returns one or more face crops.
-2. Each crop is fed into a **feature extractor** (a deep CNN) that maps the face to a compact, high-dimensional embedding vector. Similar faces should be close together in this embedding space; different identities should be far apart.
-3. The embedding is then compared against a **database** of enrolled identities, either by nearest-neighbour search or by a lightweight classifier trained on top of the embeddings.
-4. If the distance to the closest enrolled identity is below a threshold the person is **recognised**, otherwise they are labelled **unknown**.
+1. A **detector** (HAAR cascade, MTCNN, RetinaFace, …) scans each frame and returns one or more face crops
+2. Each crop is fed into a **feature extractor** (a deep CNN) that maps the face to a compact, high-dimensional embedding vector. Similar faces should be close together in this embedding space; different identities should be far apart
+3. The embedding is then compared against a **database** of enrolled identities, either by nearest-neighbour search or by a lightweight classifier trained on top of the embeddings
+4. If the distance to the closest enrolled identity is below a threshold the person is **recognised**, otherwise they are labelled **unknown**
 
-This project implements exactly that pipeline on an embedded FPGA board (Xilinx PynqZ2), where compute resources are severely constrained, making every design choice critical.
+This project implements exactly that pipeline on an embedded FPGA board (Xilinx PynqZ2), where compute resources are severely constrained.
 
 ---
 
@@ -24,11 +24,9 @@ The feature extractor used here is a **ResNet50** network pre-trained on [VGGFac
 
 The model (`.prototxt` and `.caffemodel`) come from a similar android existing [project](https://github.com/MeloniZippoProjects/MultimediaProject).
 
-ResNet50 was chosen over more modern alternatives (MobileFaceNet, ArcFace on a MobileNet backbone, etc.) for a very specific reason: **DPU v1.4 compatibility**. The DPU (Deep Processing Unit) IP core synthesised for PynqZ2 is a small B1152 architecture running at 150 MHz with limited on-chip RAM. The DNNDK v3.1 toolchain enforces strict layer and memory constraints, and most lightweight face models rely on layers or memory patterns that cannot be compiled for this target. ResNet50 is one of the very few models that:
+ResNet50 was chosen over more modern alternatives (MobileFaceNet, ArcFace on a MobileNet backbone, etc.) for a very specific reason: **DPU v1.4 compatibility**. The DPU (Deep Processing Unit) IP core synthesised for PynqZ2 is a small B1152 architecture running at 150 MHz with limited on-chip RAM. The DNNDK v3.1 toolchain enforces strict layer and memory constraints, and most lightweight face models rely on layers or memory patterns that cannot be compiled for this target. 
 
-- uses only layers supported by the DPU (Conv, BN, ReLU, Average Pool — see `dexplorer -w` output on target board)
-- fits within the available on-chip RAM budget
-- still produces high-quality 2048-D embedding vectors
+If you run on the board `dexplorer -w` command, then you get all compatible layers with DPU 1.4 module. You will notice that ResNet50 is layer-complint.
 
 The model is quantised with the `decent` tool (8-bit fixed point) and then compiled with `dnnc` into a `.elf` binary that runs natively on the DPU hardware accelerator, without involving the ARM CPU for inference.
 
@@ -43,19 +41,6 @@ Once a 2048-D embedding is extracted for a new face, it needs to be matched to a
 The linear SVM is a binary classifier extended to the multi-class setting via the One-vs-One (OvO) strategy: for N enrolled identities, N·(N−1)/2 binary classifiers are trained, one for each pair of classes. At inference time, each binary classifier casts a vote, and the class that wins the most pairings is selected as the prediction. The confidence score is the signed distance of the query embedding from the winning classifier's separating hyperplane — the farther from the boundary, the more certain the prediction. Predictions whose absolute confidence falls below `SVM_UNKNOWN_THRESHOLD` (default `0.15`) are rejected as `unknown`.
 
 During **enrollment**, one or more photos are provided for a new identity. Each photo is run through the detector + ResNet50 pipeline to produce embeddings, which are stored in `face_database.csv`. The SVM is retrained on the fly on these embeddings. At **recognition** time, every 5 frames the current face crop is embedded and classified by the SVM; if no class scores above the rejection threshold, the label `unknown` is printed.
-
-### Why a linear SVM
-
-A linear SVM is particularly well-suited here for several reasons:
-
-- **Embedding space is already metric**: because the ResNet50 was trained with a metric loss (softmax over VGGFace2 classes), embeddings of the same person cluster tightly and are approximately linearly separable from other identities.
-- **Speed**: inference is just a dot product followed by a sign check — essentially free on the ARM CPU even at real-time frame rates.
-- **Few training samples**: SVMs generalise well with very few examples per class, which is realistic in an embedded enrollment scenario where you may only have a handful of photos per person.
-- **Interpretability**: the decision boundary is explicit and the confidence margin gives a reliable rejection score to flag unknown faces.
-
-### Limitations
-
-The linear SVM requires **at least two samples per enrolled identity** to define a meaningful separating hyperplane between any pair of classes. When only one photo has been provided for an identity, the OvO classifier for that pair degenerates — the hyperplane is unconstrained — and the affected identity is systematically pushed below the confidence threshold and labelled `unknown`. This is not a bug in the SVM implementation; it is a fundamental property of margin-based classifiers that cannot be fixed by tuning `C` or the threshold.
 
 ---
 
@@ -79,15 +64,11 @@ similarities = query_embedding * centroid_matrix^T     # shape: 1 × N_identitie
 
 Because both the query and all centroids are L2-normalised, this dot product is equivalent to the **cosine similarity** between the query and each centroid. The identity whose centroid has the highest similarity is selected as the prediction. If that maximum similarity falls below `NCC_UNKNOWN_THRESHOLD` (default `0.65`), the face is labelled `unknown`.
 
-### Why cosine similarity on L2-normalized embeddings
-
-ResNet50 trained on VGGFace2 produces embeddings that lie approximately on a hypersphere after L2 normalisation. In this geometry, angular distance (equivalently, cosine similarity) is the natural and most discriminative metric — it measures the direction of the embedding vector rather than its magnitude, which can vary with image quality or lighting. Computing cosine similarity via a matrix multiply is also a single O(N) operation regardless of embedding dimension, making it fast enough for real-time use on the Cortex-A9.
-
 ---
 
 ## Common issues
 
-This project doesn't properly work on single-shot sample. 
+This project doesn't properly work on single-shot sample. In addition, sometimes program confuses a not registered person with an enrolled one.
 
 ---
 
@@ -97,7 +78,7 @@ User can compile application selecting one of available classifier, `#define SEL
 
 In general, SVM is preferred even for single-shot sample (that should be avoided as use case) for a limited database because its cost is _quadratic_ for number of classes.
 
-NCC is less accurate but preferred for large dataset.
+NCC is less accurate but preferred for large dataset due to its scalability.
 
 ---
 
