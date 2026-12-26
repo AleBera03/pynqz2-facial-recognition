@@ -165,13 +165,13 @@ A new subfolder inside `images` will be created with all cropped photos.
 Note that recognition is based on database embeddings, not on the raw photos.
 
 > **WARNING**
-> Program has a feature that let user choose even a single photo (one-shot) to enroll a new identity. This use case doesn't match project architecture. Due to statistics classifier such as SVM or NCC, it is really hard get satisfying results. Future work could use a [siemese network](https://en.wikipedia.org/wiki/Siamese_neural_network)
+> Program has a feature that let user choose even a single photo (one-shot) to enroll a new identity. This use case doesn't match project architecture. Due to a statistics classifier such as NCC, it is really hard get satisfying results. Future work could use a [siemese network](https://en.wikipedia.org/wiki/Siamese_neural_network)
 
 
 ### `rec`
 Toggle recognition. A green _REC:ON_ label on the top-right will be printed if active.
 
-Every 5 frames a new recognition attempt is made. If the SVM does not classify any face, `unknown` is printed.
+Every 5 frames a new recognition attempt is made. If the classifier does not accept any identity, `unknown` is printed.
 
 ### `show`
 Toggle streaming availability.

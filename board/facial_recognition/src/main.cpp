@@ -181,7 +181,7 @@ static void cmd_enroll(int person_id, const string& person_name,
     }
 
     // Save each embedding separately (multi-sample).
-    // The classifier uses all samples to build a robust decision boundary.
+    // The classifier averages all of them into the centroid of the identity.
     cout << "[ENROLL] Computing embeddings..." << endl;
     database.remove(person_id);  // remove previous samples for this id
     int valid = 0;
@@ -428,9 +428,7 @@ static void cmd_rec(RecState& rs, db& database, face_recognizer& rec)
             return;
         }
 
-        ClassifierMode mode = rec.select_and_train(database.all());
-
-        if (!rec.classifier_ready()) {
+        if (!rec.build_ncc(database.all())) {
             cout << "[REC] Cannot start classifier "
                  << "(at least 2 distinct identities required in DB)" << endl;
             return;
@@ -439,10 +437,7 @@ static void cmd_rec(RecState& rs, db& database, face_recognizer& rec)
         rs.active = true;
         rs.skip   = 0;
 
-        string mode_name = (mode == ClassifierMode::NEAREST_CENTROID)
-                           ? "NCC (Nearest Centroid)"
-                           : "Linear SVM";
-        cout << "[REC] Recognition activated | classifier: " << mode_name
+        cout << "[REC] Recognition activated | classifier: NCC (Nearest Centroid)"
              << " | identities in DB: " << database.all().size() << endl;
     }
 }
@@ -770,6 +765,7 @@ int main(int argc, const char** argv)
     int    frameCount = 0;
     double fps_stream = 0.0;
     auto   lastReset  = chrono::steady_clock::now();
+    unsigned long last_frame_id = 0;
 
     while (sd.running.load()) {
 
@@ -777,11 +773,13 @@ int main(int argc, const char** argv)
         vector<Rect> faces_snap;
 
         {
-            lock_guard<mutex> lk(sd.mtx_capture);
-            if (sd.frame_full.empty()) {
-                this_thread::sleep_for(chrono::milliseconds(1));
+            // wait for a new frame: looping on the same one floods the browser with
+            // duplicates. The timeout lets the loop check sd.running
+            unique_lock<mutex> lk(sd.mtx_capture);
+            if (!sd.cv_frame.wait_for(lk, chrono::milliseconds(100),
+                                      [&]{ return sd.frame_id != last_frame_id; }))
                 continue;
-            }
+            last_frame_id = sd.frame_id;
             frame_send = sd.frame_full.clone();
         }
         {
@@ -796,7 +794,7 @@ int main(int argc, const char** argv)
             if (rs.active && faces_snap.empty())
                 rs.results.clear();
 
-            if (rs.active && !faces_snap.empty() && rec.classifier_ready()) {
+            if (rs.active && !faces_snap.empty() && rec.ncc_ready()) {
                 if (++rs.skip % 5 == 0) {
                     rs.results.clear();
                     for (size_t i = 0; i < faces_snap.size(); ++i) {

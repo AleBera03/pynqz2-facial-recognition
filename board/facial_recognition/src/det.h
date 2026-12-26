@@ -11,6 +11,7 @@
 #include <iomanip>
 #include <chrono>
 #include <mutex>
+#include <condition_variable>
 #include <zconf.h>
 #include <thread>
 #include <sys/stat.h>
@@ -57,7 +58,9 @@ struct SharedData {
     Mat       frame_full;        // original frame from streaming or pure static image
     Mat       frame_small;       // reduced frame for detection
     vector<Rect> faces;          // last detected faces
-    mutex     mtx_capture;       // protect frame_full / frame_small
+    mutex     mtx_capture;       // protect frame_full / frame_small / frame_id
+    condition_variable cv_frame; // notified when a new frame is captured
+    unsigned long frame_id = 0;  // incremented at every captured frame
     mutex     mtx_faces;         // protect faces
     atomic<bool> running{true};
     atomic<double> fps_detect{0.0};

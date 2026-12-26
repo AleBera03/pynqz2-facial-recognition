@@ -15,7 +15,9 @@ void captureThread(VideoCapture& cap, SharedData& sd, CascadeClassifier face_cas
             lock_guard<mutex> lk(sd.mtx_capture);
             sd.frame_full  = tmp.clone();
             sd.frame_small = small;
+            sd.frame_id++;
         }
+        sd.cv_frame.notify_all();
     }
 }
 
@@ -23,13 +25,19 @@ void captureThread(VideoCapture& cap, SharedData& sd, CascadeClassifier face_cas
 void detectionThread(SharedData& sd, CascadeClassifier face_cascade)
 {
     Mat gray_small;
+    unsigned long last_frame_id = 0;
 
     while (sd.running.load()) {
 
         Mat small_copy;
         {
-            lock_guard<mutex> lk(sd.mtx_capture);
-            if (sd.frame_small.empty()) { this_thread::sleep_for(chrono::milliseconds(1)); continue; }
+            // wait for a new frame without holding the lock: sleeping with it
+            // could keep captureThread from delivering the first one
+            unique_lock<mutex> lk(sd.mtx_capture);
+            if (!sd.cv_frame.wait_for(lk, chrono::milliseconds(100),
+                                      [&]{ return sd.frame_id != last_frame_id; }))
+                continue;
+            last_frame_id = sd.frame_id;
             small_copy = sd.frame_small.clone();
         }
 

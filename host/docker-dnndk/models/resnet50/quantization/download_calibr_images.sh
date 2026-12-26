@@ -1,22 +1,9 @@
 #!/bin/bash
 
-OUTPUT_DIR="./images"
-if [[ ! -d $OUTPUT_DIR ]]; then
-  mkdir -p $OUTPUT_DIR
-fi
+# Creates ./images/<0..999>.jpg: face crops used by decent to choose the int8 scales
 
-curl -L -o ./face-detection-dataset.zip \
-  https://www.kaggle.com/api/v1/datasets/download/fareselmenshawii/face-detection-dataset
+# the conda environment of the container has OpenCV with the face cascade
+PY="$HOME/anaconda3/envs/decent/bin/python"
+[[ -x $PY ]] || PY=python3
 
-unzip ./face-detection-dataset.zip ./face-detection-dataset
-
-cnt=0
-for file in ./face-detection-dataset/images/train/* ; do
-  cp $file "$OUTPUT_DIR/$cnt.jpg"
-  $((cnt++))
-  if [[ $cnt -eq 1000 ]]; then
-    break
-  fi
-done
-
-rm -rf ./face-detection-dataset
+exec "$PY" download_calibr_images.py

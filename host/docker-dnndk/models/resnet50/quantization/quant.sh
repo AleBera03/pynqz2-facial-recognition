@@ -1,14 +1,14 @@
 #!/bin/bash
 
 OUTPUT_DIR="./quantize_results"
-MODEL="resnet50_scratch"
+MODEL="${1:-resnet50_ft}"   # or resnet50_scratch
 rm -rf $OUTPUT_DIR
 mkdir -p $OUTPUT_DIR
 python gen_calibr_file.py
 
 # check if images folder exists, if not just download it
 if [[ ! -d "./images" ]]; then
-  ./download_calibr_images.sh
+  ./download_calibr_images.sh || exit 1
 fi
 
 . ../../.env
@@ -41,4 +41,4 @@ else
   echo "#####################################"
   echo "QUANTIZATION COMPLETED"
   echo "#####################################"
-
+fi

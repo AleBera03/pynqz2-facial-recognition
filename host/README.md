@@ -9,8 +9,8 @@ The host has 2 roles:
 The flow to compile the ResNet50 model from scratch is the following:
 ```mermaid
 graph LR
-A[resnet50_scratch.caffemodel] --> C(train.sh)
-B[resnet50_scratch.prototxt] --> C
+A[resnet50_ft.caffemodel] --> C(train.sh)
+B[resnet50_ft.prototxt] --> C
 C --> D[deploy.caffemodel]
 C --> E[deploy.prototxt]
 D --> I[compile.sh]
@@ -30,6 +30,10 @@ Once inside the container, run:
 cd ~/models/resnet50/quantization
 ./quant.sh
 ```
+The model is `resnet50_ft` (pre-trained on MS-Celeb-1M, fine-tuned on VGGFace2); use `./quant.sh resnet50_scratch` for the one trained on VGGFace2 only (same architecture). The `.caffemodel` files are not in the repository: download them from the [VGGFace2 page](https://github.com/ox-vgg/vgg_face2) and put them in `quantization/<model>/`.
+
+The first run creates `images/`, 1000 face crops used only to choose the int8 scales (calibration). They are read and mean-subtracted by the `data` layer of the `.prototxt`, and the application does the same (`MEAN_*` in `board/facial_recognition/src/rec.h`): the values must match. After installing a new `.elf`, enroll every identity again.
+
 If everything went correctly, you will find:
 - `.../quantization/quantize_results/deploy.prototxt`
 - `.../quantization/quantize_results/deploy.caffemodel`
@@ -176,7 +180,7 @@ For basic usage of the board, a **static IP** configuration is used with address
 ## Terminal emulator
 For normal usage use whatever you want. If you have correctly configured ssh host `ssh pz2` should work.
 
-If you want debug for example saved cropped images used for SVM training or just navigate among folders with GUI visual (SFTP panel) and having a running terminal at same time, you can use [MobaXterm](https://mobaxterm.mobatek.net/) (ONLY WINDOWS). There linux alternaties like [muon ssh](https://github.com/devlinx9/muon-ssh/tree/master) or [termius](https://termius.com/download/linux) but are untested right now.
+If you want debug for example saved cropped images used for enrollment or just navigate among folders with GUI visual (SFTP panel) and having a running terminal at same time, you can use [MobaXterm](https://mobaxterm.mobatek.net/) (ONLY WINDOWS). There linux alternaties like [muon ssh](https://github.com/devlinx9/muon-ssh/tree/master) or [termius](https://termius.com/download/linux) but are untested right now.
 
 ### Pure terminal way on Linux
 On linux, using [`sshfs`](https://github.com/libfuse/sshfs) it is possible to mount a remote folder over ssh. So, install it and run `pz2mnt.sh` script (inside `cloned_project/host/utils/linux/`). Then, any _explorer_ (sush as Nautilus for Ubuntu) should show that remote folder.

@@ -1,7 +1,10 @@
 __pycache__
 
 images
+images.part
 
 build
 
 quantize_results
+
+*.caffemodel
