@@ -40,21 +40,37 @@ Once a 2048-D embedding is extracted for a new face, it needs to be matched to a
 
 During **enrollment**, one or more photos are provided for a new identity. Each photo is run through the detector + ResNet50 pipeline to produce embeddings, which are stored in `face_database.csv`. At **recognition** time, every 5 frames the current face crop is embedded and compared with the enrolled identities.
 
-During the build phase, one **centroid** is computed per enrolled identity by averaging all of its stored embeddings and L2-normalising the result:
+During the build phase, one **centroid** is computed per enrolled identity by averaging all of its stored embeddings and L2-normalising the result. For identity $i$ with $n_i$ stored embeddings $\mathbf{e}_{i,1}, \dots, \mathbf{e}_{i,n_i}$:
 
-```
-centroid_i = L2_normalize( mean( embeddings of identity i ) )
-```
+$$
+\mathbf{m}_i = \frac{1}{n_i} \sum_{j=1}^{n_i} \mathbf{e}_{i,j}
+\qquad
+\mathbf{c}_i = \frac{\mathbf{m}_i}{\lVert \mathbf{m}_i \rVert_2}
+$$
 
-All centroids are stored as rows of a matrix of shape `[N_identities × 2048]`.
+All centroids are stored as rows of a matrix $C \in \mathbb{R}^{N \times 2048}$, where $N$ is the number of enrolled identities.
 
-At inference time, the query embedding is also L2-normalised and then compared against every centroid in a single matrix multiplication:
+At inference time, the query embedding $\mathbf{q}$ is also L2-normalised and then compared against every centroid in a single matrix multiplication:
 
-```
-similarities = query_embedding * centroid_matrix^T     # shape: 1 × N_identities
-```
+$$
+\hat{\mathbf{q}} = \frac{\mathbf{q}}{\lVert \mathbf{q} \rVert_2}
+\qquad
+\mathbf{s} = \hat{\mathbf{q}} C^{\top} \in \mathbb{R}^{1 \times N}
+$$
 
-Because both the query and all centroids are L2-normalised, this dot product is equivalent to the **cosine similarity** between the query and each centroid. The identity whose centroid has the highest similarity is selected as the prediction. If that maximum similarity falls below `NCC_UNKNOWN_THRESHOLD` (default `0.55`), the face is labelled `unknown`.
+Because both the query and all centroids are L2-normalised, each element of $\mathbf{s}$ is the **cosine similarity** between the query and a centroid:
+
+$$
+s_i = \hat{\mathbf{q}} \cdot \mathbf{c}_i = \cos \theta_i
+$$
+
+The identity whose centroid has the highest similarity is selected as the prediction:
+
+$$
+k = \arg\max_{i} s_i
+$$
+
+If $s_k < \tau$, the face is labelled `unknown`. The threshold $\tau$ is `NCC_UNKNOWN_THRESHOLD` (default `0.55`).
 
 The threshold depends on the compiled model and on the preprocessing: tune it again when either changes.
 
